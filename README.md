@@ -1,5 +1,11 @@
 # Azurite III - Natural Moon Colors
 
+This patch neutralizes the night Moon Glare tint added by Azurite
+Weathers III. It keeps weather-specific brightness and uses the player's
+moon textures. The main 2.2.4 installer selects one exterior ESP. It works
+independently of optional preset tools. Reinstall after changing weather
+plugins and load the ESP after the exterior weather mods.
+
 The current builder and installer checks live in
 [build/azurite-moon-2.2.4](build/azurite-moon-2.2.4).
 The versioned directories retain the relative paths used by earlier builds.
@@ -21,13 +27,15 @@ base archive from `artifacts/releases/` and the weather plugins from
 and Helios evaluation archives for 2.2.3 from `artifacts/releases/`.
 A fresh Git checkout needs these local inputs.
 
-## Local files
+The historical scripts preserve the original release layouts. The
+Helios evaluation build is separate from the exterior release. Game
+files, third-party inputs and generated packages are excluded from Git.
 
-- `artifacts/releases/` holds release packages and Helios author materials.
-- `artifacts/` holds the separate Synergy DALC Fix Local 2 FOMOD and
-  versioned photo sets. The Local 2 add-on targets the Synergy copy of
-  DALC Fix 1.0.33 with Alluring Sunsets.
-- `build/moon-*/` holds local test outputs and capture data.
+## License and credits
 
-The plugin inputs, generated packages, screenshots, and game logs stay
-local. Git tracks the source and build instructions.
+The original builder, validators and documentation use the [MIT
+License](LICENSE). The XML helper comes from ParticleTroned's
+[Community Shaders packaging work](https://github.com/ParticleTroned/skyrim-community-shaders/commit/a7ef0204049014a979c1a56a24daad46c40e52e8).
+The license grants no rights to game data, weather records, textures,
+presets or other mods. Obtain those separately and follow their authors'
+permissions before sharing generated files.
