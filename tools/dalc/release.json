@@ -1,0 +1,106 @@
+{
+  "shared": [
+    [
+      "skyrim.esm",
+      819742
+    ],
+    [
+      "skyrim.esm",
+      819743
+    ],
+    [
+      "skyrim.esm",
+      819744
+    ],
+    [
+      "skyrim.esm",
+      819745
+    ],
+    [
+      "skyrim.esm",
+      1090097
+    ],
+    [
+      "skyrim.esm",
+      1090098
+    ],
+    [
+      "skyrim.esm",
+      1090101
+    ],
+    [
+      "skyrim.esm",
+      1090104
+    ],
+    [
+      "skyrim.esm",
+      1090105
+    ],
+    [
+      "skyrim.esm",
+      1090108
+    ],
+    [
+      "skyrim.esm",
+      1090109
+    ],
+    [
+      "skyrim.esm",
+      1090110
+    ],
+    [
+      "skyrim.esm",
+      1090113
+    ],
+    [
+      "skyrim.esm",
+      1090114
+    ],
+    [
+      "skyrim.esm",
+      1091494
+    ],
+    [
+      "skyrim.esm",
+      1091495
+    ],
+    [
+      "skyrim.esm",
+      1113726
+    ]
+  ],
+  "variants": {
+    "0e206e4aa2cb3c226cd02e0775d3c100e189a2521ab645258c7cd9ba5f000ec0": "AzuriteSunsetsHideFusion",
+    "22f4de79ac419d6ef49e12db16cbae95c7cdbae513e2cae79bf15433c55fb020": "AzuriteDCWTrueStorms",
+    "233a0dd2b8c05843d3dde66ca5e18d1ada92a6b12f7c031b6f8c6d3482eaefe1": "AzuriteDCW",
+    "23c9ed48ec449838d047948208425e7ef590b890a3e38d5f69bef0cc96dbd321": "AzuriteHidePreserveStorms",
+    "2ac80b00536c3b264f82a5b99dbf77d8c7ac68b7eb3e569ddc16a8e86fd2f14f": "AzuriteTrueStorms",
+    "2fd04fcfe9b25e4d152b0c7717b7262690675b9f07c0ab7e2aeeeadebe9ee2c4": "AzuriteSunsetsTrueStorms",
+    "3927123e43acbfd6d8e529554f08c84a3750e74e7e82150ed135fcddaf6ad17c": "AzuriteDCWPreserveStorms",
+    "39890e922438eb94769035c306d752ec182ffdea436735ed34ba8e6bb176f206": "AzuriteSunsetsDCWTrueStorms",
+    "3fa5acaa533df35439e608e9d8dabcba7bdad8c80552de23235f8e777193cc81": "Azurite",
+    "4446ada3758871422b1d5d62cc5098d43b0e0008b97a9b5d65afad98c872b6d4": "AzuriteSunsetsHideDCW",
+    "540cbbdc9ceaa893325285b9858eb2f30f398f687af9fb7bceda43c86eb7e23d": "AzuriteSunsetsHideTrueStorms",
+    "632817dd861752266426fa0f47532e75387cf6c3ce3735a1c399b495dc066457": "AzuriteSunsetsDCW",
+    "70b2427e3dd31a8a80adcb22bcfde90666686afa7d4ea74f90f975a716b26824": "AzuriteSunsetsHideDCWTrueStorms",
+    "7971dffce19b4c28e1dadd61c9fa417b15d9bd29d35da5f9b9cd29f736eace8f": "AzuriteFusion",
+    "7ac682a5e5ff9d957bb79f3e9a1f5647114cb876d211152251f339878026b57a": "AzuriteSunsetsDCWPreserveStorms",
+    "804a9e22493531a41360f768774728d86f655324aa649421527cd5a42eb137f6": "AzuriteHideTrueStorms",
+    "81c0b3bef4db92c7ed9a2db7700608fe862961779bb57e70b9df78b21cd661e0": "AzuriteSunsetsFusion",
+    "87a16b736f2d2108292fbea67bb3eeebca185a92eff0e1508575d6cf0f4db180": "AzuriteSunsetsPreserveStorms",
+    "89f5337dee774483039087d99cb0a2d6b504aaa6dcfa1547ba5c7705b0adfa55": "AzuriteHideDCWFusion",
+    "97bea27ef8bb57acfe97bb8791115288822d17977d1144420a8da8e5b6bf8c76": "AzuriteSunsetsHide",
+    "9ce31375abecb7b0e561d6c343f265ef7b644980a98f349c092d143eec32569b": "AzuriteHideFusion",
+    "9d22c2503989965534a4bdc11c4087fbae519bdd50a7d3e2ddacbc15e1b4b813": "AzuriteSunsetsDCWFusion",
+    "a4f3485b3d6280feecb32d753b427505f9dd1810695d8a7c7528f9e67c52277e": "AzuriteSunsetsHidePreserveStorms",
+    "b1ff7af23107d7c3d4af4070fb6619179c36506e4efebbdefea24083e6e771ad": "AzuriteHideDCWTrueStorms",
+    "ba9e8ec4b652e6f574658de6dca0feb4047d5e3521b7c3702ec77e848577102c": "AzuriteHideDCW",
+    "c2e2c919ccf16c21cedcc5d3ad595835d27dfcc731b563a2d24fa299068dfdac": "AzuriteSunsetsHideDCWFusion",
+    "cc4d7c909b084da2902f33df2d04ae3cfc7297381c096946847fcd5dc4246bcd": "AzuriteHideDCWPreserveStorms",
+    "d3f7821872ef90c938786ec71d914018954f111ce6d227c87772072a738d39be": "AzuriteSunsets",
+    "dff686a2e3b900f8e504b89e7d19018b3cbe5161984c0b444ad9dd63a9d4f46d": "AzuritePreserveStorms",
+    "ec1bf205083541fc95129afcd5812724649e8dad6862631ef0211997307daafc": "AzuriteSunsetsHideDCWPreserveStorms",
+    "f5d7d2516b950e707f7477ea399de63ffcd830c9b288bf91e52e52d5f0428897": "AzuriteDCWFusion",
+    "fb65d767f10ba03c56d3528583f4fb73c5df3c64e9a887bb7f45bdd71528a178": "AzuriteHide"
+  }
+}

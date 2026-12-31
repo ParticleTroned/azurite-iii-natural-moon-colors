@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """Read the selected MO2 profile and build a loose-file FOMOD entirely in memory."""
 
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ SETTINGS = "KreatE/UserSettings.ini"
 LOADERS = ("SKSE/Plugins/KonsumE.dll", "SKSE/Plugins/KreatE.dll")
 DATA = json.loads(Path(__file__).with_name("variants.json").read_text(encoding="utf-8"))
 ESP = DATA["esp"]
+SHARED = {tuple(key) for key in DATA["shared"]}
 MAX_INI = 256 * 1024
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
 RGB = re.compile(rf"({NUMBER})[ \t]*,[ \t]*({NUMBER})[ \t]*,[ \t]*({NUMBER})", re.ASCII)
@@ -37,8 +39,13 @@ def read(resolve, relative, limit=MAX_INI):
     resolved = resolve(relative)
     if not resolved:
         return None
+    return read_winner(resolved, relative, limit)
+
+
+def read_winner(resolved, relative, limit):
     path = Path(resolved)
-    if not path.is_absolute() or not path.is_file() or path.name.casefold() != relative.split("/")[-1].casefold():
+    if (not path.is_absolute() or ".." in path.parts or not path.is_file() or
+            path.name.casefold() != relative.rsplit("/", 1)[-1].casefold()):
         raise ValueError(f"Cannot read the winning file for {relative}")
     with path.open("rb") as stream:
         raw = stream.read(limit + 1)
@@ -86,6 +93,8 @@ def selected_preset(resolve):
     raw = read(resolve, SETTINGS)
     if raw is None:
         raise Unneeded("No KreatE user settings were found in this profile.")
+    if b"\x00" in raw:
+        raise ValueError("Unsupported KreatE user settings encoding")
     found = entry(raw.decode("utf-8-sig"), "Preset", "ActivePreset")
     if not found or found[0] in ("", '""'):
         raise Unneeded("There is no active KreatE preset.")
@@ -100,14 +109,14 @@ def corrected(raw, local_id, ceiling):
     text = raw.decode("utf-8")
     if "\x00" in text:
         raise ValueError("Unsupported INI encoding")
+    value = entry(text, "Colors", "MoonGlareNight")
+    if not value:
+        return None
     identity = entry(text, "", "ID")
     if not identity or not re.fullmatch(r"0[xX][\da-fA-F]{1,8}", identity[0], re.ASCII):
         raise ValueError("Missing or unsupported weather ID")
     if int(identity[0], 16) != local_id:
         raise ValueError("Weather ID does not match the moon plugin")
-    value = entry(text, "Colors", "MoonGlareNight")
-    if not value:
-        return None
     original, start, end = value
     channels = RGB.fullmatch(original)
     if not channels:
@@ -115,7 +124,8 @@ def corrected(raw, local_id, ceiling):
     rgb = tuple(float(channel) for channel in channels.groups())
     if not all(0.0 <= c <= 1.0 for c in rgb):
         raise ValueError("MoonGlareNight colour outside 0 to 1")
-    if rgb[0] == rgb[1] == rgb[2] and rgb[0] <= ceiling / 255:
+    # A ceiling written to eight decimal places can round slightly upward.
+    if rgb[0] == rgb[1] == rgb[2] and rgb[0] <= max(ceiling / 255, round(ceiling / 255, 8)):
         return None
     gray = min(ceiling, weather.neutral(bytes(round(c * 255) for c in rgb))[0])
     new = ", ".join([f"{gray / 255:.8f}"] * 3)
@@ -129,6 +139,7 @@ class Patch:
     files: dict
     matched: int
     masters: tuple
+    excluded: tuple
 
     def archive(self, name):
         """Keep the full Data-relative path even when every INI is in one folder."""
@@ -137,12 +148,16 @@ class Patch:
         dependencies = ET.SubElement(config, "moduleDependencies", operator="And")
         for master in (ESP, *self.masters):
             ET.SubElement(dependencies, "fileDependency", file=master, state="Active")
+        for plugin in self.excluded:
+            group = ET.SubElement(dependencies, "dependencies", operator="Or")
+            for state in ("Missing", "Inactive"):
+                ET.SubElement(group, "fileDependency", file=plugin, state=state)
         required = ET.SubElement(config, "requiredInstallFiles")
         info = ET.Element("fomod")
         ET.SubElement(info, "Name").text = name
         ET.SubElement(info, "Version").text = DATA["version"]
         payload = dict(self.files)
-        payload[MARKER] = f"{TITLE}\n{self.variant}\n{self.preset}\n".encode()
+        payload[MARKER] = f"{name}\n{self.variant}\n{self.preset}\n".encode()
         for relative in sorted(payload):
             path = relative.replace("/", "\\")
             ET.SubElement(required, "file", source=path, destination=path, priority="0")
@@ -156,7 +171,39 @@ class Patch:
         return buffer.getvalue()
 
 
-def plan(resolve, active):
+def check_setup(resolve, active, priority, variant, required):
+    """Match the selected exterior installation before copying any preset files."""
+    missing = [m for m in required if not active(m)]
+    if missing:
+        raise ValueError("Moon ESP requires " + ", ".join(missing) + ". Reinstall the matching variant.")
+    if priority is not None:
+        position = priority(ESP)
+        if position < 0 or any(not 0 <= priority(m) < position for m in required):
+            raise ValueError(f"Load {ESP} after all of its weather masters.")
+
+    excluded = [m for m in (DATA["sunsets"], weather.HIDE) if m not in required]
+    if "DCW" not in variant:
+        excluded.append(DATA["dragons"])
+    if not variant.endswith(weather.PRESERVE):
+        excluded.extend(DATA["foreign_storms"])
+        if weather.TRUE not in required:
+            excluded.extend((weather.TRUE, weather.MERGE))
+    conflicts = [m for m in excluded if active(m)]
+    if conflicts:
+        raise ValueError("Reinstall Natural Moon Colors with matching options for " + ", ".join(conflicts))
+
+    if weather.MERGE in required:
+        # Burjak Main and Fusion have the same filename but different weather coverage.
+        fusion = variant.endswith(weather.FUSION)
+        digest = weather.SOURCES[weather.FUSION if fusion else weather.MERGE]
+        raw = read(resolve, weather.MERGE, 2_000_000)
+        if not raw or sha256(raw).hexdigest() != digest:
+            edition = "Fusion" if fusion else "Main"
+            raise ValueError(f"Expected Burjak {edition} v1. Check the patch and reinstall the matching moon ESP.")
+    return tuple(excluded)
+
+
+def plan(resolve, active, priority=None, overwrite=None):
     if resolve(MARKER):
         raise ValueError("Disable the previously generated DALC compatibility mod before rebuilding.")
     if not active(ESP):
@@ -172,13 +219,7 @@ def plan(resolve, active):
         raise ValueError("Unrecognised moon ESP. Use an unmodified Natural Moon Colors 2.2.4 variant.")
     plugin = weather.read_plugin(raw, ESP, payload=True)
     required = tuple(m for m in plugin.masters if m not in DATA["base"])
-    missing = [m for m in required if not active(m)]
-    if missing:
-        raise ValueError("Moon ESP requires " + ", ".join(missing) + ". Reinstall the matching variant.")
-    if active(weather.HIDE) and weather.HIDE not in plugin.masters:
-        raise ValueError("Reinstall Natural Moon Colors with Hide Those Moons selected.")
-    if active(weather.TRUE) and weather.TRUE not in plugin.masters and weather.PRESERVE not in variant:
-        raise ValueError("Reinstall Natural Moon Colors with the appropriate True Storms option.")
+    excluded = check_setup(resolve, active, priority, variant, required)
 
     targets = dict(plugin.weather)
     hide = {}
@@ -190,21 +231,24 @@ def plan(resolve, active):
         # Hidden moons need no ESP override, but a preset can still restore their glare.
         skip_shared = variant.endswith((weather.PRESERVE, weather.MAIN))
         for key, record in hide.items():
-            if skip_shared and list(key) in DATA["shared"]:
+            if skip_shared and key in SHARED:
                 continue
             if not any(weather.moon(record)[12:15]):
                 targets.setdefault(key, record)
 
+    owners = {master.casefold() for master in DATA["base"]}
     files = {}
     matched = 0
     for (master, local_id), record in targets.items():
-        if master not in DATA["exterior"]:
+        if master not in owners:
             continue
-        edid, = [v[:-1].decode("ascii") for tag, v in weather.fields(record[24:]) if tag == b"EDID"]
+        edid, = [v[:-1].decode("ascii") for tag, v in weather.fields(record[weather.RECORD.size:])
+                 if tag == b"EDID"]
         relative = f"KreatE/Presets/{preset}/Weathers/{component(edid)}.ini"
-        source = read(resolve, relative)
-        if source is None:
+        winner = resolve(relative)
+        if not winner:
             continue
+        source = read_winner(winner, relative, MAX_INI)
         matched += 1
         # Hide Those Moons can deliberately dim a weather below the preset brightness.
         ceiling = weather.moon(record)[12] if (master, local_id) in hide else 255
@@ -213,9 +257,11 @@ def plan(resolve, active):
         except ValueError as exc:
             raise ValueError(f"{relative}\n{exc}") from exc
         if changed is not None:
+            if overwrite and Path(winner).is_relative_to(overwrite):
+                raise ValueError(f"{relative} comes from MO2 Overwrite. Move the preset edits to a mod first.")
             files[relative] = changed
     if not matched:
         raise Unneeded(f'Preset "{preset}" has no matching exterior weather INIs.')
     if not files:
         raise Unneeded(f'Preset "{preset}" needs no changes across {matched} matching weather files.')
-    return Patch(preset, variant, files, matched, required)
+    return Patch(preset, variant, files, matched, required, excluded)

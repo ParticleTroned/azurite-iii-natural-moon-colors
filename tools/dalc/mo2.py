@@ -1,16 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-only
 """On-demand MO2 command. Importing the plug-in never changes a profile."""
 
 import hashlib
+import os
 from pathlib import Path
 import re
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import mobase
 from PyQt6.QtCore import QStandardPaths, Qt
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
-from .engine import TITLE, Unneeded, plan
+from .engine import DATA, TITLE, Unneeded, plan
 
 
 def output_name(profile):
@@ -18,6 +20,21 @@ def output_name(profile):
     if not label or len(label) > 30 or label != profile:
         label = f"{label[:22]}-{hashlib.sha256(profile.encode()).hexdigest()[:8]}"
     return f"{TITLE} - {label}"
+
+
+def save_new(target, data):
+    """Make only a complete archive visible, without replacing an existing ZIP."""
+    try:
+        with NamedTemporaryFile(dir=target.parent, delete_on_close=False) as temp:
+            temp.write(data)
+            temp.close()
+            # On Windows rename fails if the destination already exists.
+            if os.name == "nt":
+                os.rename(temp.name, target)
+            else:
+                os.link(temp.name, target)
+    except FileExistsError as exc:
+        raise FileExistsError("Choose a new ZIP filename. Existing files are left untouched.") from exc
 
 
 class MoonTool(mobase.IPluginTool):
@@ -37,13 +54,13 @@ class MoonTool(mobase.IPluginTool):
         return TITLE
 
     def author(self):
-        return "Azurite III - Natural Moon Colors"
+        return "ParticleTroned"
 
     def description(self):
         return "Build an optional night colour patch from the current profile's KreatE preset."
 
     def version(self):
-        return mobase.VersionInfo(1, 0, 0, 0)
+        return mobase.VersionInfo(DATA["version"])
 
     def settings(self):
         return []
@@ -68,10 +85,17 @@ class MoonTool(mobase.IPluginTool):
         except Exception as error:
             QMessageBox.critical(self.parent, TITLE, f"Could not finish the DALC patch.\n\n{error}")
 
+    def preview(self, profile):
+        if self.mo.profileName() != profile:
+            raise ValueError("The profile changed. Run the tool again.")
+        plugins = self.mo.pluginList()
+        return plan(self.mo.resolvePath,
+                    lambda key: plugins.state(key) == mobase.PluginState.ACTIVE,
+                    plugins.priority, self.mo.overwritePath())
+
     def build(self):
         profile = self.mo.profileName()
-        plugins = self.mo.pluginList()
-        result = plan(self.mo.resolvePath, lambda key: plugins.state(key) == mobase.PluginState.ACTIVE)
+        result = self.preview(profile)
         name = output_name(profile)
         confirm = QMessageBox(self.parent)
         confirm.setWindowTitle(TITLE)
@@ -79,34 +103,37 @@ class MoonTool(mobase.IPluginTool):
         confirm.setText(f"{profile}\n{result.preset}  /  {result.variant}\n\n"
                         f"Change MoonGlareNight in {len(result.files)} of {result.matched} "
                         "matching exterior weather files?")
+        caution = "" if result.preset.casefold() == "dalc fix" else (
+            "This is a custom preset. Continue only if you intend to neutralize its night moon colors.\n\n")
         confirm.setInformativeText(
-            "Use this patch only with this profile and preset. Disable older DALC moon patches "
+            caution + "Use this patch only with this profile and preset. Disable older DALC moon patches "
             "before building. Keep the original preset and Natural Moon Colors enabled.\n\n"
             "When rebuilding, replace only the previous generated mod. Do not merge.")
         install = confirm.addButton("Install in MO2", QMessageBox.ButtonRole.AcceptRole)
         save = confirm.addButton("Save ZIP", QMessageBox.ButtonRole.ActionRole)
-        confirm.addButton(QMessageBox.StandardButton.Cancel)
-        confirm.setDefaultButton(install)
+        cancel = confirm.addButton(QMessageBox.StandardButton.Cancel)
+        confirm.setDefaultButton(cancel)
         confirm.exec()
         choice = confirm.clickedButton()
         if choice not in (install, save):
             return
-        if self.mo.profileName() != profile:
-            raise ValueError("The profile changed. Run the tool again.")
-        data = result.archive(name)
         if choice == save:
             folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
             path, _ = QFileDialog.getSaveFileName(
-                self.parent, TITLE, str(Path(folder) / (name + ".zip")), "ZIP files (*.zip)")
+                self.parent, TITLE, str(Path(folder) / (name + ".zip")), "ZIP files (*.zip)",
+                options=QFileDialog.Option.DontConfirmOverwrite)
             if not path:
                 return
             target = Path(path)
             if target.suffix.lower() != ".zip":
                 target = Path(path + ".zip")
-            if target.exists():
-                raise FileExistsError("Choose a new ZIP filename. Existing files are left untouched.")
-            with target.open("xb") as stream:
-                stream.write(data)
+
+        # Both modal dialogs can yield control to MO2 or an external preset editor.
+        if self.preview(profile) != result:
+            raise ValueError("The weather setup changed. Review it again before generating the patch.")
+        data = result.archive(name)
+        if choice == save:
+            save_new(target, data)
             QMessageBox.information(self.parent, TITLE, f"Saved {target}\nInstall this ZIP as a separate mod.")
             return
         with TemporaryDirectory(prefix="az-moon-") as folder:
