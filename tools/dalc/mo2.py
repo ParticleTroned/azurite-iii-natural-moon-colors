@@ -8,50 +8,73 @@ import re
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import mobase
-from PyQt6.QtCore import QStandardPaths, Qt
+from PyQt6.QtCore import QByteArray, QStandardPaths, Qt
 from PyQt6.QtGui import QIcon, QTextCursor, QTextDocument
 from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QMessageBox, QTextBrowser, QVBoxLayout
 
 from .engine import DATA, TITLE, Unneeded, plan
+from .weather import verified_bytes
 
 HELP_LABEL = "Help / How to Use"
+MAX_GUIDE_BYTES = 64 * 1024
 
 
-def show_help(parent):
-    """Display the same offline guide that ships with the tool."""
+class GuideView(QTextBrowser):
+    """Render the local instructions without fetching Markdown resources."""
+
+    def loadResource(self, resource_type, url):
+        # Disabling link clicks alone still lets Qt request inline images.
+        return QByteArray()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.moveCursor(QTextCursor.MoveOperation.Start)
+        self.verticalScrollBar().setValue(0)
+
+
+def read_guide():
+    """Only parse the bounded guide shipped with this build."""
+    path = Path(__file__).with_name("README.txt")
+    raw = verified_bytes(path, MAX_GUIDE_BYTES, DATA.get("guide_sha256", ""))
+    guide = raw.decode("utf-8-sig")
+    if not guide.strip() or "\x00" in guide:
+        raise ValueError("Invalid guide")
+    return guide
+
+
+def help_dialog(parent):
     try:
-        guide = Path(__file__).with_name("README.txt").read_text(encoding="utf-8-sig")
-        if not guide.strip():
-            raise ValueError("Empty guide")
+        guide = read_guide()
     except (OSError, ValueError):
-        QMessageBox.warning(parent, TITLE, "Could not read README.txt next to the tool. "
-                            "Extract the complete tool ZIP alongside ModOrganizer.exe again.")
-        return
+        return QMessageBox(
+            QMessageBox.Icon.Warning, TITLE,
+            "The bundled README.txt is missing, damaged or from a different build. "
+            "Close MO2 and extract the complete tool ZIP alongside ModOrganizer.exe again.",
+            QMessageBox.StandardButton.Close, parent)
 
     dialog = QDialog(parent)
-    dialog.setWindowTitle(f"{TITLE} - {HELP_LABEL}")
+    dialog.setWindowTitle(f"{TITLE} {DATA['version']} - {HELP_LABEL}")
     layout = QVBoxLayout(dialog)
-    view = QTextBrowser(dialog)
+    view = GuideView(dialog)
     view.setOpenLinks(False)
     view.document().setMarkdown(guide, QTextDocument.MarkdownFeature.MarkdownNoHTML)
-    view.moveCursor(QTextCursor.MoveOperation.Start)
     layout.addWidget(view)
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dialog)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
-    area = dialog.screen().availableGeometry()
-    dialog.resize(min(700, area.width() * 9 // 10), min(600, area.height() * 4 // 5))
-    try:
-        dialog.exec()
-    finally:
-        dialog.deleteLater()
+    screen = parent.screen()
+    if screen:
+        area = screen.availableGeometry()
+        dialog.resize(min(700, area.width() * 9 // 10), min(600, area.height() * 4 // 5))
+    return dialog
 
 
 def exec_with_help(box, dismiss):
-    """Return to the same prompt after reading the guide."""
+    """Reuse one lazily created help window for the lifetime of this prompt."""
     help_button = box.addButton(HELP_LABEL, QMessageBox.ButtonRole.HelpRole)
     box.setDefaultButton(dismiss)
     box.setEscapeButton(dismiss)
+    guide = None
     try:
         # QMessageBox closes on every button, including HelpRole.
         while True:
@@ -59,7 +82,9 @@ def exec_with_help(box, dismiss):
             choice = box.clickedButton()
             if choice != help_button:
                 return choice
-            show_help(box.parentWidget())
+            if guide is None:
+                guide = help_dialog(box)
+            guide.exec()
     finally:
         box.deleteLater()
 

@@ -2,6 +2,7 @@
 """Check the packaged MO2 tool, including every public ESP and the optional known-good preset."""
 
 from argparse import ArgumentParser
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 import json
@@ -39,11 +40,13 @@ def load_tool(mo2, scratch):
             assert z.read(f"{bundle.ROOT}/{file}").decode() == source.read_text(encoding="utf-8")
         guide = z.read(f"{bundle.ROOT}/README.txt").decode("utf-8")
         assert guide == (bundle.HERE / "README.txt").read_text(encoding="utf-8")
-        assert bundle.VERSION in guide and "Help / How to Use" in guide
         z.extractall(scratch)
     import mobase
     import natural_moon_dalc as tool
     from natural_moon_dalc import engine
+    assert tool.read_guide() == guide
+    assert all(text in guide for text in (tool.HELP_LABEL, engine.TITLE, bundle.main.VERSION,
+                                         "Install in MO2", "Save ZIP", "MoonGlareNight"))
     ui = tool.createPlugin()
     assert isinstance(ui, mobase.IPluginTool) and ui.name() == engine.TITLE
     assert ui.displayName() and ui.version() == mobase.VersionInfo(bundle.VERSION) and not ui.settings()
@@ -104,6 +107,19 @@ def check_input(e):
         require_failure(ValueError, lambda: e.component(bad))
 
 
+def check_guide(tool, scratch):
+    """Mixed installs and damaged local files must not reach Qt's Markdown parser."""
+    guide = scratch / "README.txt"
+    with patch.object(tool, "__file__", str(scratch / "__init__.py")):
+        require_failure(FileNotFoundError, tool.read_guide)
+        guide.write_bytes(b"Guide from an older tool")
+        require_failure(ValueError, tool.read_guide)
+        for data in (b"", b"\xef\xbb\xbf   \n", b"\xff", b"test\x00", b"x" * (tool.MAX_GUIDE_BYTES + 1)):
+            guide.write_bytes(data)
+            with patch.dict(tool.DATA, guide_sha256=sha256(data).hexdigest()):
+                require_failure(ValueError, tool.read_guide)
+
+
 def check_dialog(tool, e, scratch):
     """Drive the packaged callbacks without starting MO2 or changing a profile."""
     settings = scratch / "UserSettings.ini"
@@ -129,12 +145,20 @@ def check_dialog(tool, e, scratch):
           patch.object(tool, "plan", return_value=result) as preview):
         dialog = dialogs.return_value
         dialog.addButton.side_effect = lambda button, *args: button
-        with patch.object(tool, "show_help") as guide:
+        with patch.object(tool, "help_dialog") as guide:
             dialog.clickedButton.side_effect = [tool.HELP_LABEL, tool.HELP_LABEL, None]
             ui.build()
-            assert guide.call_count == 2 and preview.call_count == 1
+            guide.assert_called_once_with(dialog)
+            assert guide.return_value.exec.call_count == 2 and preview.call_count == 1
+            dialog.deleteLater.assert_called_once()
             picker.getSaveFileName.assert_not_called()
             assert not target.exists()
+        with patch.object(tool, "help_dialog") as guide:
+            dialog.clickedButton.side_effect = [tool.HELP_LABEL, "Install in MO2"]
+            mo.profileName.side_effect = ["Profile", "Profile", "Other"]
+            require_failure(ValueError, ui.build)
+            guide.return_value.exec.assert_called_once()
+            mo.profileName.side_effect = None
         dialog.clickedButton.side_effect = None
         dialog.addButton.assert_any_call("Help / How to Use", dialogs.ButtonRole.HelpRole)
         dialog.setDefaultButton.assert_called_with(dialogs.StandardButton.Cancel)
@@ -143,7 +167,9 @@ def check_dialog(tool, e, scratch):
         mo.installMod.assert_not_called()
         dialog.clickedButton.return_value = "Save ZIP"
         picker.getSaveFileName.return_value = ("", "")
-        ui.build()
+        with patch.object(tool, "read_guide") as load:
+            ui.build()
+            load.assert_not_called()
         assert not target.exists()
         picker.getSaveFileName.return_value = (str(target.with_suffix("")), "")
         mo.profileName.side_effect = ["Profile", "Profile", "Other"]
@@ -169,16 +195,18 @@ def check_dialog(tool, e, scratch):
                             (ValueError("Invalid input"), dialogs.Icon.Critical)):
             preview.side_effect = error
             dialog.clickedButton.side_effect = [tool.HELP_LABEL, dialogs.StandardButton.Close]
-            with patch.object(tool, "show_help") as guide:
+            with patch.object(tool, "help_dialog") as guide:
                 ui.display()
-                guide.assert_called_once()
+                guide.assert_called_once_with(dialog)
+                guide.return_value.exec.assert_called_once()
             dialog.setIcon.assert_called_with(icon)
             assert str(error) in dialog.setText.call_args.args[0]
             dialog.setDefaultButton.assert_called_with(dialogs.StandardButton.Close)
         mo.installMod.assert_called_once()
-        with patch.object(tool, "__file__", str(scratch / "missing" / "__init__.py")):
-            tool.show_help(None)
-            dialogs.warning.assert_called_once()
+        with patch.object(tool, "read_guide", side_effect=ValueError("Invalid guide")):
+            assert tool.help_dialog(dialog) is dialogs.return_value
+            assert dialogs.call_args.args[0] == dialogs.Icon.Warning
+            assert "README.txt" in dialogs.call_args.args[2]
     print("Verified Help, cancellation, stale profile and payload, exclusive save and install handoff")
 
 
@@ -314,6 +342,7 @@ if __name__ == "__main__":
         scratch = Path(td)
         tool, engine, dll_handles = load_tool(args.mo2, scratch)
         check_input(engine)
+        check_guide(tool, scratch)
         check_dialog(tool, engine, scratch)
         if args.preset_mod:
             check_variants(engine, scratch, args.preset_mod, args.reference)

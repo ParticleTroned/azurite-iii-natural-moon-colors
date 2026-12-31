@@ -18,7 +18,7 @@ import weather
 RELEASE = REPO / "artifacts" / "releases" / f"{main.SLUG}-{main.VERSION}.zip"
 PUBLIC_SHA = "e7f976e7ccd4dab9af74ccacbcee1e46f86ed9efc77f939bc78ca2844e01b5f8"
 INDEX = HERE / "release.json"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 ROOT = "plugins/natural_moon_dalc"
 TOOL = REPO / "artifacts" / "optional" / f"{main.SLUG}-DALC-MO2-Tool-{VERSION}.zip"
 
@@ -56,6 +56,7 @@ def build():
     # Git's checkout line endings must not affect the distributed Python source.
     files = {f"{ROOT}/{target}": path.read_text(encoding="utf-8").encode()
              for target, path in source.items()}
+    index["guide_sha256"] = sha256(files[f"{ROOT}/README.txt"]).hexdigest()
     files[f"{ROOT}/variants.json"] = json.dumps(index, indent=2, sort_keys=True).encode()
     TOOL.parent.mkdir(parents=True, exist_ok=True)
     main.write_archive(TOOL, files)

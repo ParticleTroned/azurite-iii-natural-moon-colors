@@ -6,7 +6,9 @@ This branch adds an optional [MO2 tool](tools/dalc/README.txt) to the
 standalone 2.2.4 main mod. It builds a separate, profile-specific mod
 for the active KreatE preset. It only runs when requested in MO2.
 Choose **Help / How to Use** on the opening dialog or a setup message
-to read the bundled guide. Close it to return to the same prompt.
+to read the offline guide. Close it to return to the same prompt.
+Extract the complete tool ZIP on update. An outdated or damaged guide
+will show a recovery message without blocking the patch workflow.
 
 To build the tool from a clean checkout, run the following command
 with Python 3.12. The output under `artifacts/optional/` contains the
