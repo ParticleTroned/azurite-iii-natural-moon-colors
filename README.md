@@ -39,3 +39,12 @@ License](LICENSE). The XML helper comes from ParticleTroned's
 The license grants no rights to game data, weather records, textures,
 presets or other mods. Obtain those separately and follow their authors'
 permissions before sharing generated files.
+
+## Optional MO2 tool
+
+The [DALC compatibility tool](tools/dalc/README.txt) builds an extra
+mod for the active KreatE preset. It runs only when requested in MO2.
+The code and documentation under `tools/dalc/` are copyright 2026
+ParticleTroned and licensed under [GNU GPL version 3 only](tools/dalc/COPYING).
+The shared 2.2.4 builder code retains its MIT notice. MO2, PyQt6 and
+third-party data are separate dependencies.
