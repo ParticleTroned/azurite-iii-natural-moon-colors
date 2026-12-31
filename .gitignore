@@ -1,5 +1,10 @@
 # Keep local inputs, install trees, release archives and photo sets out of Git.
 /artifacts/
+/inputs/
+*.esp
+*.esm
+*.esl
+*.zip
 /.local-docs/
 /build/*
 !/build/azurite-moon-*/
@@ -7,5 +12,6 @@
 !/build/azurite-moon-*/package.py
 !/build/azurite-moon-*/validate.py
 !/build/azurite-moon-*/weather.py
+!/build/azurite-moon-2.2.4/base.py
 __pycache__/
 *.pyc

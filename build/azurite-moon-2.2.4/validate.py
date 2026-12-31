@@ -1,12 +1,21 @@
 """Verify the shipped rules, plugin masters and weather selection outside the installer UI."""
 from argparse import ArgumentParser
+from hashlib import sha256
 from itertools import product
 from pathlib import Path
+import runpy
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
 import package as p
 import weather as w
+
+# SHA-256 over the ordered pairs of path and content digests from the 2.2.3 archives.
+BASELINES = {
+    False: 'ef2b61dc37df2e5ab0c55d3367237c799382ff8989ba2523e92a30a8291d4c84',
+    True: 'bf342b2bcb4ce2b50a6dce98c7432a1b6a6cc2adf39c3e6945c534076dcd2191',
+}
+STORM_SIZES = {w.MAIN: 80_780, w.FUSION: 88_116}
 
 
 def condition(node, *, plus=False):
@@ -32,7 +41,9 @@ def load_order(file):
             for entry in file.read_text(encoding='utf-8-sig').splitlines() if entry and entry[0] != '#'}
 
 
-def check_storm_regression(root, original):
+def check_storm_regression(root):
+    previous = runpy.run_path(str(p.WORK.parent / 'azurite-moon-2.2.3' / 'package.py'))
+    original, _ = previous['installer'](False, STORM_SIZES)
     # Model FOMOD Plus CompositeDependency::deserialize on the standard Sunsets selection.
     flags = dict(Sunsets='On', HideMoons='Off', Dragons='Off', StormWeather='Standard')
     files = {p.AZ:'Active',p.SUN:'Active',p.HELIOS:'Active',p.COMPAT:'Active'}
@@ -47,42 +58,52 @@ def check_storm_regression(root, original):
     print('Reproduced 2.2.3 double match. Standard Sunsets now installs only AzuriteSunsets.')
 
 
-def verify(full, profiles):
+def read_archive(full):
     suffix = '-Helios-Evaluation.zip' if full else '.zip'
-    original = p.REPO/'artifacts'/'releases'/f'{p.SLUG}-2.2.3{suffix}'
     built = p.WORK/f'{p.SLUG}-{p.VERSION}{suffix}'
-    esps = {}
-    raw_files = {}
-    with ZipFile(built) as zipfile, ZipFile(original) as before:
+    with ZipFile(built) as zipfile:
         assert zipfile.testzip() is None
         assert ET.fromstring(zipfile.read('fomod/info.xml')).findtext('Version') == p.VERSION
         xml = zipfile.read('fomod/ModuleConfig.xml')
-        assert b'Choose Cancel' not in xml and b'Missing True Storms master' not in xml
-        root = ET.fromstring(xml)
-        # With one direct predicate per group the two parser interpretations coincide for all inputs.
-        assert all(any(c.tag in ('fileDependency','flagDependency') for c in g) for g in root.iter('dependencies'))
-        if not full:
-            assert b'Helios_' not in xml
-            check_storm_regression(root, ET.fromstring(before.read('fomod/ModuleConfig.xml')))
-        checks = {}
-        for rule in root.findall('conditionalFileInstalls/patterns/pattern'):
-            folders = rule.findall('files/folder')
-            assert len(folders) == 1 and folders[0].get('destination') == ''
-            folder = folders[0].get('source')
-            assert folder not in checks
-            checks[folder] = condition(rule.find('dependencies'))
-            name = folder + '/' + p.ESP
-            raw_files[name] = zipfile.read(name)
-            esps[folder] = w.read_plugin(raw_files[name], p.ESP, payload=True)
+        raw_files = {n:zipfile.read(n) for n in zipfile.namelist() if n.endswith('.esp')}
+        assert sorted(zipfile.namelist()) == sorted(list(raw_files)+['fomod/ModuleConfig.xml','fomod/info.xml','fomod/Credits.txt'])
+    digest = sha256()
+    for name in sorted(raw_files):
+        digest.update(sha256(name.encode()).digest())
+        digest.update(sha256(raw_files[name]).digest())
+    assert digest.hexdigest() == BASELINES[full], f'{built.name} differs from the 2.2.3 ESPs'
+    return xml, raw_files
+
+
+def verify(full, profiles, inputs, installer_only):
+    if installer_only:
+        xml = ET.tostring(p.installer(full, STORM_SIZES)[0], encoding='utf-8')
+        raw_files = {}
+    else:
+        xml, raw_files = read_archive(full)
+        source = w.load_inputs(inputs, include_helios=full)
+        shared = source[w.TRUE].weather.keys()
+    assert b'Choose Cancel' not in xml and b'Missing True Storms master' not in xml
+    root = ET.fromstring(xml)
+    # With one direct predicate per group the two parser interpretations coincide for all inputs.
+    assert all(any(c.tag in ('fileDependency','flagDependency') for c in g) for g in root.iter('dependencies'))
+    if not full:
+        assert b'Helios_' not in xml
+        check_storm_regression(root)
+    checks = {}
+    esps = {}
+    for rule in root.findall('conditionalFileInstalls/patterns/pattern'):
+        folders = rule.findall('files/folder')
+        assert len(folders) == 1 and folders[0].get('destination') == ''
+        folder = folders[0].get('source')
+        assert folder not in checks
+        checks[folder] = condition(rule.find('dependencies'))
+        if not installer_only:
+            esps[folder] = w.read_plugin(raw_files[folder + '/' + p.ESP], p.ESP, payload=True)
             direct = {n.get('file') for n in rule.findall('dependencies/fileDependency') if n.get('state') == 'Active'}
             assert direct == set(esps[folder].masters) - set(p.GAME), (folder,direct,esps[folder].masters)
-        assert sorted(zipfile.namelist()) == sorted(list(raw_files)+['fomod/ModuleConfig.xml','fomod/info.xml','fomod/Credits.txt'])
-        old = [n for n in before.namelist() if n.endswith('.esp')]
-        assert all(raw_files[n] == before.read(n) for n in old)
-        assert set(old) == raw_files.keys()
-    assert len(esps) == (128 if full else 32)
-    source = w.load_inputs(p.INPUTS, include_helios=full)
-    shared = source[w.TRUE].weather.keys()
+    assert len(checks) == (128 if full else 32)
+    assert len(esps) == len(raw_files)
     for name, plugin in esps.items():
         if name.endswith(w.PRESERVE):
             plain = esps[name.removesuffix(w.PRESERVE)]
@@ -191,6 +212,13 @@ def verify(full, profiles):
                         ('Helios'+hel if use_hel else '') + ('DCW' if skip_helgen else '') + variant +
                         ('HS' if interior else ''))
             assert matches == [expected], (files,flags,expected,matches)
+            if flags == defaults and label:
+                print(label, defaults, '->', expected)
+            if flags.keys() == enabled.keys() and all(v in enabled[k] for k,v in flags.items()):
+                reached.add(expected)
+            tested += 1
+            if installer_only:
+                continue
             plugin = esps[expected]
             assert set(plugin.masters) <= active.union(p.GAME), (expected,plugin.masters,files)
             assert (w.TRUE in plugin.masters) == pair == (w.MERGE in plugin.masters)
@@ -205,11 +233,6 @@ def verify(full, profiles):
                 assert len(plugin.weather.keys() & shared) == 17
             if interior:
                 assert not plugin.weather.keys() & source[w.INTERIOR].weather.keys()
-            if flags == defaults and label:
-                print(label, defaults, '->', expected)
-            if flags.keys() == enabled.keys() and all(v in enabled[k] for k,v in flags.items()):
-                reached.add(expected)
-            tested += 1
     for profile in profiles:
         check(load_order(profile),profile.parent.name,True)
     for active, label in [([], 'Base'),([p.SUN,p.HELIOS,p.COMPAT,w.INTERIOR],'Helios add-on without True Storms'),
@@ -230,16 +253,28 @@ def verify(full, profiles):
                 check({p.AZ:'Active', p.HELIOS:'Active', p.COMPAT:'Active', **dict.fromkeys(combo,'Active'), key:state})
     for vals in product(('Active','Inactive','Missing'), repeat=5):
         check({p.AZ:'Active',**dict(zip(keys[:5],vals)),p.HELIOS:'Active',p.COMPAT:'Active'},stale_all=True)
-    assert reached == esps.keys()
-    print(built.name, states, 'profiles', tested, 'selections',len(reached),'distinct payloads',len(old),'unchanged')
+    assert reached == checks.keys()
+    print(p.title(full), states, 'profiles', tested, 'selections', len(reached), 'distinct targets')
+    if not installer_only:
+        print(len(esps), 'ESPs unchanged from 2.2.3.')
     return raw_files
 
 
 if __name__ == '__main__':
-    parser = ArgumentParser()
+    parser = ArgumentParser(description=__doc__)
+    if not __debug__:
+        parser.error('Validation requires Python assertions. Remove -O or PYTHONOPTIMIZE.')
+    parser.add_argument('--installer-only', action='store_true', help='Test installer rules without game files or ZIPs.')
+    parser.add_argument('--inputs', type=Path, default=p.INPUTS, help='Weather plugin directory (default: inputs/).')
+    parser.add_argument('--helios-evaluation', action='store_true', help='Also verify the private Helios test package.')
     parser.add_argument('profiles',type=Path,nargs='*')
     args = parser.parse_args()
-    public = verify(False,args.profiles)
-    extended = verify(True,args.profiles)
-    assert public.items() <= extended.items()
-    print('All public payloads identical in evaluation build.')
+    try:
+        public = verify(False, args.profiles, args.inputs, args.installer_only)
+        if args.helios_evaluation:
+            extended = verify(True, args.profiles, args.inputs, args.installer_only)
+            if not args.installer_only:
+                assert public.items() <= extended.items()
+                print('All public payloads identical in evaluation build.')
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
