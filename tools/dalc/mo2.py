@@ -9,10 +9,59 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import mobase
 from PyQt6.QtCore import QStandardPaths, Qt
-from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtGui import QIcon, QTextCursor, QTextDocument
+from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QFileDialog, QMessageBox, QTextBrowser, QVBoxLayout
 
 from .engine import DATA, TITLE, Unneeded, plan
+
+HELP_LABEL = "Help / How to Use"
+
+
+def show_help(parent):
+    """Display the same offline guide that ships with the tool."""
+    try:
+        guide = Path(__file__).with_name("README.txt").read_text(encoding="utf-8-sig")
+        if not guide.strip():
+            raise ValueError("Empty guide")
+    except (OSError, ValueError):
+        QMessageBox.warning(parent, TITLE, "Could not read README.txt next to the tool. "
+                            "Extract the complete tool ZIP alongside ModOrganizer.exe again.")
+        return
+
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(f"{TITLE} - {HELP_LABEL}")
+    layout = QVBoxLayout(dialog)
+    view = QTextBrowser(dialog)
+    view.setOpenLinks(False)
+    view.document().setMarkdown(guide, QTextDocument.MarkdownFeature.MarkdownNoHTML)
+    view.moveCursor(QTextCursor.MoveOperation.Start)
+    layout.addWidget(view)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dialog)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    area = dialog.screen().availableGeometry()
+    dialog.resize(min(700, area.width() * 9 // 10), min(600, area.height() * 4 // 5))
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()
+
+
+def exec_with_help(box, dismiss):
+    """Return to the same prompt after reading the guide."""
+    help_button = box.addButton(HELP_LABEL, QMessageBox.ButtonRole.HelpRole)
+    box.setDefaultButton(dismiss)
+    box.setEscapeButton(dismiss)
+    try:
+        # QMessageBox closes on every button, including HelpRole.
+        while True:
+            box.exec()
+            choice = box.clickedButton()
+            if choice != help_button:
+                return choice
+            show_help(box.parentWidget())
+    finally:
+        box.deleteLater()
 
 
 def output_name(profile):
@@ -80,10 +129,19 @@ class MoonTool(mobase.IPluginTool):
     def display(self):
         try:
             self.build()
+            return
         except Unneeded as error:
-            QMessageBox.information(self.parent, TITLE, str(error))
+            icon, message = QMessageBox.Icon.Information, str(error)
         except Exception as error:
-            QMessageBox.critical(self.parent, TITLE, f"Could not finish the DALC patch.\n\n{error}")
+            icon = QMessageBox.Icon.Critical
+            message = f"Could not finish the DALC patch.\n\n{error}"
+
+        notice = QMessageBox(self.parent)
+        notice.setWindowTitle(TITLE)
+        notice.setIcon(icon)
+        notice.setTextFormat(Qt.TextFormat.PlainText)
+        notice.setText(message)
+        exec_with_help(notice, notice.addButton(QMessageBox.StandardButton.Close))
 
     def preview(self, profile):
         if self.mo.profileName() != profile:
@@ -112,9 +170,7 @@ class MoonTool(mobase.IPluginTool):
         install = confirm.addButton("Install in MO2", QMessageBox.ButtonRole.AcceptRole)
         save = confirm.addButton("Save ZIP", QMessageBox.ButtonRole.ActionRole)
         cancel = confirm.addButton(QMessageBox.StandardButton.Cancel)
-        confirm.setDefaultButton(cancel)
-        confirm.exec()
-        choice = confirm.clickedButton()
+        choice = exec_with_help(confirm, cancel)
         if choice not in (install, save):
             return
         if choice == save:
@@ -128,7 +184,7 @@ class MoonTool(mobase.IPluginTool):
             if target.suffix.lower() != ".zip":
                 target = Path(path + ".zip")
 
-        # Both modal dialogs can yield control to MO2 or an external preset editor.
+        # Modal dialogs can yield control to MO2 or an external preset editor.
         if self.preview(profile) != result:
             raise ValueError("The weather setup changed. Review it again before generating the patch.")
         data = result.archive(name)

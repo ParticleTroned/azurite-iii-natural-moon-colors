@@ -37,13 +37,16 @@ def load_tool(mo2, scratch):
                                      "README.txt", "COPYING", "LICENSE.weather.txt")}
         for source, file in [(bundle.REPO / "LICENSE", "LICENSE.weather.txt"), (bundle.HERE / "COPYING", "COPYING")]:
             assert z.read(f"{bundle.ROOT}/{file}").decode() == source.read_text(encoding="utf-8")
+        guide = z.read(f"{bundle.ROOT}/README.txt").decode("utf-8")
+        assert guide == (bundle.HERE / "README.txt").read_text(encoding="utf-8")
+        assert bundle.VERSION in guide and "Help / How to Use" in guide
         z.extractall(scratch)
     import mobase
     import natural_moon_dalc as tool
     from natural_moon_dalc import engine
     ui = tool.createPlugin()
     assert isinstance(ui, mobase.IPluginTool) and ui.name() == engine.TITLE
-    assert ui.displayName() and ui.version().displayString() == bundle.VERSION and not ui.settings()
+    assert ui.displayName() and ui.version() == mobase.VersionInfo(bundle.VERSION) and not ui.settings()
     assert hasattr(mobase.IPluginList, "priority")
     assert engine.DATA["version"] == bundle.VERSION
     assert len({tool.output_name(s) for s in ("Main", "Test", "Test / 1", "Test ? 1")}) == 4
@@ -126,9 +129,16 @@ def check_dialog(tool, e, scratch):
           patch.object(tool, "plan", return_value=result) as preview):
         dialog = dialogs.return_value
         dialog.addButton.side_effect = lambda button, *args: button
-        dialog.clickedButton.return_value = None
-        ui.build()
+        with patch.object(tool, "show_help") as guide:
+            dialog.clickedButton.side_effect = [tool.HELP_LABEL, tool.HELP_LABEL, None]
+            ui.build()
+            assert guide.call_count == 2 and preview.call_count == 1
+            picker.getSaveFileName.assert_not_called()
+            assert not target.exists()
+        dialog.clickedButton.side_effect = None
+        dialog.addButton.assert_any_call("Help / How to Use", dialogs.ButtonRole.HelpRole)
         dialog.setDefaultButton.assert_called_with(dialogs.StandardButton.Cancel)
+        dialog.setEscapeButton.assert_called_with(dialogs.StandardButton.Cancel)
         assert "custom preset" in dialog.setInformativeText.call_args.args[0]
         mo.installMod.assert_not_called()
         dialog.clickedButton.return_value = "Save ZIP"
@@ -155,13 +165,21 @@ def check_dialog(tool, e, scratch):
         ui.build()
         assert installed == [expected]
         assert not Path(mo.installMod.call_args.args[0]).exists()
-        preview.side_effect = e.Unneeded("No preset")
-        ui.display()
-        dialogs.information.assert_called_with(None, e.TITLE, "No preset")
-        preview.side_effect = ValueError("Invalid input")
-        ui.display()
-        dialogs.critical.assert_called_once()
-    print("Verified dialog cancellation, stale profile and payload, exclusive save and install handoff")
+        for error, icon in ((e.Unneeded("No preset"), dialogs.Icon.Information),
+                            (ValueError("Invalid input"), dialogs.Icon.Critical)):
+            preview.side_effect = error
+            dialog.clickedButton.side_effect = [tool.HELP_LABEL, dialogs.StandardButton.Close]
+            with patch.object(tool, "show_help") as guide:
+                ui.display()
+                guide.assert_called_once()
+            dialog.setIcon.assert_called_with(icon)
+            assert str(error) in dialog.setText.call_args.args[0]
+            dialog.setDefaultButton.assert_called_with(dialogs.StandardButton.Close)
+        mo.installMod.assert_called_once()
+        with patch.object(tool, "__file__", str(scratch / "missing" / "__init__.py")):
+            tool.show_help(None)
+            dialogs.warning.assert_called_once()
+    print("Verified Help, cancellation, stale profile and payload, exclusive save and install handoff")
 
 
 def check_variants(e, scratch, source, reference):

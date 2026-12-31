@@ -18,7 +18,7 @@ import weather
 RELEASE = REPO / "artifacts" / "releases" / f"{main.SLUG}-{main.VERSION}.zip"
 PUBLIC_SHA = "e7f976e7ccd4dab9af74ccacbcee1e46f86ed9efc77f939bc78ca2844e01b5f8"
 INDEX = HERE / "release.json"
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 ROOT = "plugins/natural_moon_dalc"
 TOOL = REPO / "artifacts" / "optional" / f"{main.SLUG}-DALC-MO2-Tool-{VERSION}.zip"
 
