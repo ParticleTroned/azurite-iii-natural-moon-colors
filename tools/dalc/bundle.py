@@ -15,7 +15,9 @@ sys.path.insert(0, str(REPO / "build" / "azurite-moon-2.2.4"))
 import package as main
 import weather
 
-RELEASE = REPO / "artifacts" / "releases" / f"{main.SLUG}-{main.VERSION}.zip"
+RELEASE = main.WORK / f"{main.SLUG}-{main.VERSION}.zip"
+if not RELEASE.is_file():
+    RELEASE = REPO / "artifacts" / "releases" / RELEASE.name
 PUBLIC_SHA = "e7f976e7ccd4dab9af74ccacbcee1e46f86ed9efc77f939bc78ca2844e01b5f8"
 INDEX = HERE / "release.json"
 VERSION = "1.1.1"

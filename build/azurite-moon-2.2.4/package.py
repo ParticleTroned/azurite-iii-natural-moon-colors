@@ -1,8 +1,6 @@
 """Build the exterior release and the optional Helios evaluation archive from the same payloads."""
 from argparse import ArgumentParser
 from dataclasses import dataclass
-from io import BytesIO
-import weather as storm
 from itertools import product
 from pathlib import Path
 import runpy
@@ -10,21 +8,17 @@ from tempfile import NamedTemporaryFile
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
+from base import AZ, COMPAT, GAME, HELGEN, HELIOS, SUN, build as build_base, load_sources
+import weather as storm
+
 WORK = Path(__file__).resolve().parent
 REPO = WORK.parents[1]
 WRITE_XML = runpy.run_path(str(REPO / 'tools' / 'build-fomod-package.py'))['write_installer_xml']
-PREVIOUS = REPO / 'artifacts' / 'releases' / 'Azurite-III-Natural-Moon-Colors-2.1.3.zip'
-PREVIOUS_SHA = 'd81e1bb8f9559dce56cb6b2cf713e9d10a3f012c08f913fbc7ac4816cc7169f1'
-INPUTS = WORK.parent / 'azurite-moon-2.2.0' / 'inputs'
+INPUTS = REPO / 'inputs'
 VERSION = '2.2.4'
 TITLE = 'Azurite III - Natural Moon Colors'
 SLUG = TITLE.replace(' - ', '-').replace(' ', '-')
 ESP = TITLE + '.esp'
-AZ = 'Azurite Weathers III.esp'
-HELIOS = 'Helios.esp'
-COMPAT = 'Helios_Azurite III.esp'
-GAME = ('Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'Dragonborn.esm')
-SUN = 'Azurite Sunsets.esp'
 DRAGONS = 'Dragons Change Weather 2.esp'
 ADDONS = {
     SUN: ('Sunsets', 'Sunrise and sunset', 'Azurite III lighting', 'Alluring Sunsets and Sunrises',
@@ -267,7 +261,7 @@ class Variant:
         owners = set(GAME) | ({HELIOS, COMPAT} if self.helios else set())
         if set(src.masters) != masters or not {k[0] for k in src.weather} <= {m.casefold() for m in owners}:
             raise ValueError(f'Unexpected master or weather owner for {self.base}')
-        if self.dragons == (('skyrim.esm', 0xD9329) in src.weather):
+        if self.dragons == (HELGEN in src.weather):
             raise ValueError(f'Unexpected Helgen weather in {self.base}')
 
 
@@ -336,8 +330,7 @@ def xml_bytes(directory, name, node):
     return path.read_bytes() + b'\n'
 
 
-def credits(previous, full, sizes):
-    attribution = previous.decode('utf-8').split('Built against')[0]
+def credits(full, sizes):
     scope = """Helios evaluation build for 1.01 and 2.01. Select the matching
 version to correct Moon Glare in Helios_Azurite III.esp. The Helios
 True Storms add-on keeps all its own weather. Select Exterior only
@@ -347,7 +340,23 @@ records and requires no Helios plugins. A separate Helios moon
 patch can handle interior weather. Use only one copy of Natural
 Moon Colors.
 """
-    text = """True Storms Special Edition by fadingsignal
+    text = f"""{TITLE}
+
+Weather sources and credits
+
+Azurite Weathers III by JonnyWang (Megaloblast) / DrJacopo
+https://www.nexusmods.com/skyrimspecialedition/mods/42731
+
+Helios and its Azurite III compatibility patch by isoprovophlex
+https://www.nexusmods.com/skyrimspecialedition/mods/181533
+
+Azurite Weathers - Alluring Sunsets and Sunrises by Soulmancer (Kulharin)
+https://www.nexusmods.com/skyrimspecialedition/mods/119148
+
+Azurite Weathers - Hide Those Moons by Escutcheon128
+https://www.nexusmods.com/skyrimspecialedition/mods/132456
+
+True Storms Special Edition by fadingsignal
 https://www.nexusmods.com/skyrimspecialedition/mods/2472
 
 True Storms x Azurite III Patch by Burjak
@@ -385,7 +394,7 @@ changing weather mods or switching editions. Skyrim VR needs ESL support.
 Keep one Natural Moon Colors ESP active. Disable any earlier development
 copy with a different filename before starting the game.
 """
-    return (attribution + text.replace('\n', '\r\n')).encode('utf-8')
+    return text.replace('\n', '\r\n').encode('utf-8')
 
 
 def write_archive(target, data):
@@ -407,36 +416,29 @@ def write_archive(target, data):
     print(target.name, target.stat().st_size, 'bytes')
 
 
-def build_payloads(specs, plugins):
-    source = storm.verified_bytes(PREVIOUS, 2_000_000, PREVIOUS_SHA)
+def build_payloads(specs, plugins, sources):
     files = {}
     parsed = {}
-    with ZipFile(BytesIO(source)) as old:
-        # The public build only reads the eight Azurite bases that contain no Helios data.
-        if len(set(old.namelist())) != len(old.infolist()) or any(f.file_size > 1_000_000 for f in old.infolist()):
-            raise ValueError('Unexpected source archive inventory')
-        previous = old.read('fomod/Credits.txt')
-        for folder, spec in specs.items():
-            if spec.edition:
-                continue
-            raw = old.read(folder + '/' + ESP)
-            base = storm.read_plugin(raw, ESP, payload=True)
-            spec.check_base(base)
-            parsed[folder] = base
-            files[folder] = raw
+    for folder, spec in specs.items():
+        if spec.edition:
+            continue
+        files[folder] = build_base(spec, sources)
+        parsed[folder] = storm.read_plugin(files[folder], ESP, payload=True)
+        spec.check_base(parsed[folder])
     fusion_cache = {}
     for folder, spec in specs.items():
         if spec.edition:
             files[folder] = storm.variant(parsed[spec.base], ESP, plugins, spec.edition, spec.interiors, fusion_cache)
-    return previous, files
+    return files
 
 
-def package(include_helios):
-    plugins = storm.load_inputs(INPUTS, include_helios=include_helios)
+def package(include_helios, inputs=INPUTS):
+    plugins = storm.load_inputs(inputs, include_helios=include_helios)
+    sources = load_sources(inputs, plugins[storm.HIDE], include_helios)
     sizes = {storm.MAIN: plugins[storm.MERGE].size, storm.FUSION: plugins[storm.FUSION].size}
     configs = {full: installer(full, sizes) for full in ((False, True) if include_helios else (False,))}
     inventory = configs[include_helios][1]
-    previous, payloads = build_payloads(inventory, plugins)
+    payloads = build_payloads(inventory, plugins, sources)
     for full, (config, specs) in configs.items():
         folder = WORK / ('helios' if full else 'exteriors')
         folder.mkdir(exist_ok=True)
@@ -444,7 +446,7 @@ def package(include_helios):
             raise ValueError('Inconsistent weather variant selection')
         files = {'fomod/info.xml': xml_bytes(folder, 'info.xml', metadata(full)),
                  'fomod/ModuleConfig.xml': xml_bytes(folder, 'ModuleConfig.xml', config),
-                 'fomod/Credits.txt': credits(previous, full, sizes)}
+                 'fomod/Credits.txt': credits(full, sizes)}
         for path, spec in specs.items():
             if not full and (spec.helios or spec.interiors or b'helios' in payloads[path].lower()):
                 raise ValueError(f'Unexpected Helios content in {path}')
@@ -456,4 +458,9 @@ def package(include_helios):
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('--helios-evaluation', action='store_true', help='Also build the private Helios test package.')
-    package(parser.parse_args().helios_evaluation)
+    parser.add_argument('--inputs', type=Path, default=INPUTS, help='Weather plugin directory (default: inputs/).')
+    args = parser.parse_args()
+    try:
+        package(args.helios_evaluation, args.inputs)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))

@@ -29,18 +29,15 @@ python -B tools/dalc/verify.py --mo2 "<MO2 root>"
 
 For all 32 integration cases, add `--preset-mod "<DALC Fix mod root>"`
 using the original 1.0.33 preset with its settings and weather files.
-The checks need the exterior 2.2.4 release ZIP in `artifacts/releases/`
-and the following local files under `build/azurite-moon-2.2.0/inputs/`.
+Build the [exterior release](#exterior-release) first, or place the
+original 2.2.4 ZIP in `artifacts/releases/` if no local build exists.
+The verifier uses the same `inputs/` folder as the main builder for
+Hide Those Moons, True Storms and both Burjak editions. Pass
+`--inputs "<directory>"` to use a shared folder.
 
-- `Azurite Weathers III - Hide Those Moons.esp`
-- `TrueStormsSE.esp`
-- `True Storm x Azurite III Patch.esp` from Burjak Main
-- `Fusion/True Storm x Azurite III Patch.esp` from Burjak Fusion
-
-An optional
-`--reference "<known-good FOMOD>"` compares the Sunsets output to a
-local baseline. To regenerate `tools/dalc/release.json` from the exact
-exterior release ZIP, run the bundler with `--refresh-index`.
+An optional `--reference "<known-good FOMOD>"` compares the Sunsets output
+to a local baseline. To regenerate `tools/dalc/release.json` from the
+exact exterior release ZIP, run the bundler with `--refresh-index`.
 
 The code and documentation under `tools/dalc/` are copyright 2026
 ParticleTroned and licensed under [GNU GPL version 3 only](tools/dalc/COPYING).
@@ -61,24 +58,60 @@ The versioned directories retain the relative paths used by earlier builds.
 
 ## Build and validate
 
-Run from the worktree root with Python 3.12. To build just the public
-exterior package, omit `--helios-evaluation`. The validator checks both
-packages, including the FOMOD Plus regression.
+Use Python 3.12 from the repository root. The current builder uses only
+the standard library. The optional [DALC tool](https://github.com/ParticleTroned/azurite-iii-natural-moon-colors/tree/Dalc)
+is on the `Dalc` branch, which also includes the main builder.
+
+Run the installer selection tests from a fresh clone without any mods or
+previous release ZIPs. This checks the FOMOD Plus regression and the
+mapping from active plugins and saved choices to installer folders.
 
 ```powershell
-python -B build/azurite-moon-2.2.4/package.py --helios-evaluation
+python -B build/azurite-moon-2.2.4/validate.py --installer-only
+```
+
+### Exterior release
+
+To build every option in the public FOMOD, place these six unmodified
+files under `inputs/`. These are build inputs. Players only need the
+mods they use. Keep the two editions of Burjak's patch separate.
+
+| Source | Path relative to `inputs/` |
+| --- | --- |
+| [Azurite Weathers III 3.35](https://www.nexusmods.com/skyrimspecialedition/mods/42731) | `Azurite Weathers III.esp` |
+| [Alluring Sunsets and Sunrises 1.0](https://www.nexusmods.com/skyrimspecialedition/mods/119148) | `Azurite Sunsets.esp` |
+| [Hide Those Moons 2.0](https://www.nexusmods.com/skyrimspecialedition/mods/132456) | `Azurite Weathers III - Hide Those Moons.esp` |
+| [True Storms SE 1.0.3](https://www.nexusmods.com/skyrimspecialedition/mods/2472) | `TrueStormsSE.esp` |
+| [True Storms x Azurite III Patch 1, Main](https://www.nexusmods.com/skyrimspecialedition/mods/165197) | `True Storm x Azurite III Patch.esp` |
+| [True Storms x Azurite III Patch 1, Fusion](https://www.nexusmods.com/skyrimspecialedition/mods/165197) | `Fusion/True Storm x Azurite III Patch.esp` |
+
+```powershell
+python -B build/azurite-moon-2.2.4/package.py
 python -B build/azurite-moon-2.2.4/validate.py
 ```
 
-The builder writes to its own version directory. It reads the 2.1.3
-base archive from `artifacts/releases/` and the weather plugins from
-`build/azurite-moon-2.2.0/inputs/`. The validator also reads the public
-and Helios evaluation archives for 2.2.3 from `artifacts/releases/`.
-A fresh Git checkout needs these local inputs.
+Both commands accept `--inputs "<directory>"` for a shared input folder.
+The builder checks the SHA-256 values in `base.py` and `weather.py` and
+writes the ZIP beside `package.py`. The validator checks the archive,
+plugin masters and weather selection. It compares all 32 ESPs with the
+2.2.3 baseline using a digest of their paths and contents.
 
-The historical scripts preserve the original release layouts. The
-Helios evaluation build is separate from the exterior release. Game
-files, third-party inputs and generated packages are excluded from Git.
+### Private Helios evaluation
+
+To also build the separate 128-variant evaluation ZIP, add the following
+files from [Helios](https://www.nexusmods.com/skyrimspecialedition/mods/181533)
+and pass `--helios-evaluation` to both commands. The public ZIP always
+excludes Helios records.
+
+| Version | Path relative to `inputs/` |
+| --- | --- |
+| 1.01 | `Helios101/Helios_Azurite III.esp` |
+| 2.01 | `Helios201/Helios_Azurite III.esp` |
+| 2.01 True Storms add-on | `Helios_Azurite III_True Storms.esp` |
+
+Keep `inputs/` private. On another machine, restore that folder locally
+or obtain the listed versions again. Older versioned scripts retain
+their original file layouts and archive dependencies.
 
 ## License and credits
 

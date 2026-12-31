@@ -210,7 +210,7 @@ def check_dialog(tool, e, scratch):
     print("Verified Help, cancellation, stale profile and payload, exclusive save and install handoff")
 
 
-def check_variants(e, scratch, source, reference):
+def check_variants(e, scratch, source, reference, input_dir):
     source = source.resolve()
     providers = {}
     esp = scratch / e.ESP
@@ -233,7 +233,7 @@ def check_variants(e, scratch, source, reference):
     providers[e.MARKER] = esp
     require_failure(ValueError, run)
     del providers[e.MARKER]
-    inputs = weather.load_inputs(bundle.main.INPUTS, include_helios=False)
+    inputs = weather.load_inputs(input_dir, include_helios=False)
     hide = inputs[weather.HIDE].weather
     shared = inputs[weather.MERGE].weather
     index = bundle.catalogue()
@@ -257,10 +257,10 @@ def check_variants(e, scratch, source, reference):
             if weather.HIDE in active:
                 providers[weather.HIDE] = esp
                 require_failure(ValueError, run)
-                providers[weather.HIDE] = bundle.main.INPUTS / weather.HIDE
+                providers[weather.HIDE] = input_dir / weather.HIDE
             variant = path.split("/")[0]
             if weather.MERGE in active:
-                pair = [main.INPUTS / weather.MERGE, main.INPUTS / weather.FUSION / weather.MERGE]
+                pair = [input_dir / weather.MERGE, input_dir / weather.FUSION / weather.MERGE]
                 expected, wrong = reversed(pair) if variant.endswith(weather.FUSION) else pair
                 providers[weather.MERGE] = wrong
                 require_failure(ValueError, run)
@@ -331,6 +331,7 @@ def check_variants(e, scratch, source, reference):
 if __name__ == "__main__":
     parser = ArgumentParser()
     parser.add_argument("--mo2", type=Path, required=True, help="MO2 2.5.2 root with bundled Python 3.12")
+    parser.add_argument("--inputs", type=Path, default=bundle.main.INPUTS, help="Local weather plugin directory")
     parser.add_argument("--preset-mod", type=Path, help="Run integration checks with the original DALC preset")
     parser.add_argument("--reference", type=Path, help="Optional known-good Local 2 FOMOD")
     args = parser.parse_args()
@@ -345,6 +346,6 @@ if __name__ == "__main__":
         check_guide(tool, scratch)
         check_dialog(tool, engine, scratch)
         if args.preset_mod:
-            check_variants(engine, scratch, args.preset_mod, args.reference)
+            check_variants(engine, scratch, args.preset_mod, args.reference, args.inputs.resolve())
         else:
             print("Skipped integration checks (supply --preset-mod to run them)")
